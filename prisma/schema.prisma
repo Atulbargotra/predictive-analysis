@@ -1,0 +1,81 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model BatchJob {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  schedule    String   // cron expression
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  executions BatchJobExecution[]
+  baselines  Baseline[]
+  predictions Prediction[]
+
+  @@index([name])
+  @@index([enabled])
+}
+
+model BatchJobExecution {
+  id        String   @id @default(uuid())
+  jobId     String
+  startTime DateTime
+  endTime   DateTime?
+  duration  Float?   // in seconds
+  status    String   // 'success' | 'failed' | 'running'
+  metrics   Json?    // CPU, memory, etc.
+  createdAt DateTime @default(now())
+
+  job BatchJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, startTime])
+  @@index([status])
+  @@index([startTime])
+}
+
+model Baseline {
+  id              String   @id @default(uuid())
+  jobId           String
+  windowType      String   // 'daily' | 'weekly' | 'monthly'
+  baselineDuration Float   // in seconds
+  variance        Float    // standard deviation
+  confidence      Float    @default(0.95) // 0-1
+  lastUpdated     DateTime @default(now())
+  pattern         Json?    // seasonal patterns
+  sampleSize      Int      @default(0)
+
+  job BatchJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, windowType])
+  @@index([jobId])
+  @@index([lastUpdated])
+}
+
+model Prediction {
+  id               String   @id @default(uuid())
+  jobId            String
+  predictedDuration Float  // in seconds
+  confidence       Float    // 0-1
+  isSlow           Boolean  @default(false)
+  threshold        Float    // baseline + 2*std
+  timestamp        DateTime @default(now())
+  actualDuration   Float?   // filled after execution completes
+
+  job BatchJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, timestamp])
+  @@index([isSlow])
+  @@index([timestamp])
+}
+
